@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'code'))
-from common import stats, par_bond_return, window_return
+from common import stats, par_bond_return, window_return, find_drops, inflation_stretches
 
 class MathTests(unittest.TestCase):
     def test_initial_loss_counts_as_drawdown(self):
@@ -29,5 +29,21 @@ class MathTests(unittest.TestCase):
     def test_peak_month_is_excluded(self):
         x = pd.Series([.5, -.2, .1], index=pd.date_range('2000-01-01', periods=3, freq='MS'))
         self.assertAlmostEqual(window_return(x, '2000-01', '2000-03'), -.12)
+
+    def test_opening_crash_uses_pre_sample_peak(self):
+        stock = pd.Series([-.16, 0, .2], index=pd.date_range('2000-01-01', periods=3, freq='MS'))
+        [(peak, bottom, depth)] = find_drops(stock, -.15)
+        self.assertEqual(peak, pd.Timestamp('1999-12-01'))
+        self.assertEqual(bottom, stock.index[0])
+        self.assertAlmostEqual(depth, -.16)
+        self.assertAlmostEqual(window_return(stock, peak, bottom), depth)
+
+    def test_inflation_duration_at_sample_end(self):
+        dates = pd.date_range('2000-01-01', periods=18, freq='MS')
+        cpi = pd.Series([100] * 12 + [106] * 6, index=dates)
+        self.assertEqual(inflation_stretches(cpi.iloc[:-1]), [])
+        self.assertEqual(inflation_stretches(cpi), [(dates[12], dates[-1])])
+        cpi.loc[pd.Timestamp('2001-07-01')] = 100
+        self.assertEqual(inflation_stretches(cpi), [(dates[12], dates[-1])])
 
 if __name__ == '__main__': unittest.main()

@@ -1,4 +1,5 @@
 """Shared helpers: paths, bond rebuild, portfolio math, crash finder."""
+import os
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -6,7 +7,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"
 WORK = ROOT / "data" / "work"
-RESULTS = ROOT / "results"
+RESULTS = Path(os.environ.get("BALLAST_RESULTS_DIR", ROOT / "results")).resolve()
 for p in (WORK, RESULTS):
     p.mkdir(parents=True, exist_ok=True)
 
@@ -86,13 +87,17 @@ def stats(x, infl):
 
 def window_return(s, start, end):
     """Return from the end of the start month to the end of the end month."""
-    return (1 + s.loc[start:end].iloc[1:]).prod() - 1
+    return (1 + s.loc[(s.index > pd.Timestamp(start)) & (s.index <= pd.Timestamp(end))]).prod() - 1
 
 
 def find_drops(stock_returns, deeper_than, shallower_than=-1.0):
     """Peak-to-bottom falls in a total-return index between the two thresholds.
     A drop ends when the index recovers its previous peak."""
     idx = (1 + stock_returns).cumprod()
+    if idx.empty:
+        return []
+    baseline = idx.index[0] - pd.offsets.MonthBegin(1)
+    idx = pd.concat([pd.Series([1.0], index=[baseline]), idx])
     v, ix = idx.values, idx.index
     out, peak, i = [], 0, 0
     while i < len(v):
@@ -111,6 +116,24 @@ def find_drops(stock_returns, deeper_than, shallower_than=-1.0):
         peak = j if j < len(v) else peak
         i = j + 1
     return out
+
+
+def inflation_stretches(cpi):
+    """Consecutive runs of at least six months with year-over-year CPI up 5%."""
+    hot = cpi.pct_change(12, fill_method=None).ge(0.05)
+    stretches = []
+    start = None
+    for month, qualifies in hot.items():
+        if qualifies and start is None:
+            start = month
+        if not qualifies and start is not None:
+            if (previous.to_period("M") - start.to_period("M")).n >= 5:
+                stretches.append((start, previous))
+            start = None
+        previous = month
+    if start is not None and (previous.to_period("M") - start.to_period("M")).n >= 5:
+        stretches.append((start, previous))
+    return stretches
 
 
 def pct(df, cols):

@@ -1,0 +1,11 @@
+__pycache__/
+.venv/
+/data/raw/*
+!/data/raw/README.md
+/data/work/
+/results/check_monthend_drops.csv
+/results/check_monthend_vs_average_80_20.csv
+/results/stock_longtreasury_corr36_monthend.csv
+/results/check_vustx.csv
+/results/check_stock_spy.csv
+/results/check_stock_tail_sensitivity.csv

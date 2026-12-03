@@ -3,41 +3,46 @@ Exit 0 = all required checks ran; 2 = missing inputs; 1 = calculation/check fail
 Successful execution does not independently authenticate supplied files or citations.
 """
 import hashlib
+import os
 import json
 import subprocess
 import sys
 from datetime import datetime, timezone
 import pandas as pd
-from common import ROOT, RAW, WORK, RESULTS
+from common import ROOT, RAW, WORK
+
+RESULTS = WORK / "validation"
+RESULTS.mkdir(parents=True, exist_ok=True)
+run_env = dict(os.environ, BALLAST_RESULTS_DIR=str(RESULTS))
 
 checks = []
 def run(name, args):
-    p = subprocess.run([sys.executable, *args], cwd=ROOT, text=True, capture_output=True)
+    p = subprocess.run([sys.executable, *args], cwd=ROOT, env=run_env, text=True, capture_output=True)
     checks.append({'name': name, 'status': 'passed' if p.returncode == 0 else 'failed',
                    'returncode': p.returncode, 'output': p.stdout + p.stderr})
     return p.returncode == 0
 
 run('Regression tests', ['-m', 'unittest', 'discover', '-s', 'tests', '-v'])
 run('Compile Python modules', ['-m', 'compileall', '-q', 'code'])
-required = [RAW/'shiller/ie_data.xls', RAW/'worldbank/CMO-Historical-Data-Monthly.xlsx']
-missing = [str(p.relative_to(ROOT)) for p in required if not p.exists()]
-if not any((RAW/'tsp'/f'g-fund-rates-of-return.{ext}').exists() for ext in ['xls', 'xlsx']):
+required = [
+    RAW/'shiller/ie_data.xls',
+    RAW/'worldbank/CMO-Historical-Data-Monthly.xlsx',
+    RAW/'worldbank/CMO-Pink-Sheet-November-2026.pdf',
+]
+required += [RAW/'fred'/f'{series}.csv' for series in
+             ['GS5', 'GS10', 'GS20', 'GS30', 'TB3MS', 'CPIAUCSL', 'DGS5', 'DGS10', 'DGS20', 'DGS30']]
+required += [RAW/'eodhd'/f'{ticker}_monthly.csv' for ticker in
+             ['XAUUSD.FOREX', 'GSPC.INDX', 'SPY.US', 'VUSTX.US']]
+missing = [str(p.relative_to(ROOT)) for p in required if not p.is_file()]
+if not any((RAW/'tsp'/f'g-fund-rates-of-return.{ext}').is_file() for ext in ['xls', 'xlsx']):
     missing.append('data/raw/tsp/g-fund-rates-of-return.xls or .xlsx')
-for ticker in ['XAUUSD.FOREX', 'GSPC.INDX', 'SPY.US', 'VUSTX.US']:
-    p = RAW/'eodhd'/f'{ticker}_monthly.csv'
-    if not p.exists(): missing.append(str(p.relative_to(ROOT)))
-main_ok = False
 if missing:
     checks.append({'name': 'Required source files', 'status': 'blocked', 'missing': missing})
-else:
-    main_ok = run('Build monthly-average returns', ['code/build_returns.py'])
-    if main_ok:
-        main_ok = run('Main backtest and walk-forward', ['code/backtest.py'])
-        run('Fresh month-end, VUSTX and G Fund checks', ['code/checks.py'])
-        run('SPY vs Shiller tail sensitivity', ['code/check_stock_tail.py'])
-        pdf = RAW/'worldbank/CMO-Pink-Sheet-November-2026.pdf'
-        if pdf.exists(): run('Gold series vs uploaded November PDF', ['code/check_gold_sources.py'])
-        else: checks.append({'name': 'Gold series vs November PDF', 'status': 'blocked', 'missing': [str(pdf.relative_to(ROOT))]})
+elif run('Build monthly-average returns', ['code/build_returns.py']):
+    run('Main backtest and walk-forward', ['code/backtest.py'])
+    run('Fresh month-end, VUSTX and G Fund checks', ['code/checks.py'])
+    run('SPY vs Shiller tail sensitivity', ['code/check_stock_tail.py'])
+    run('Gold series vs uploaded November PDF', ['code/check_gold_sources.py'])
 inputs = []
 for p in sorted(RAW.rglob('*')):
     if p.is_file() and p.suffix.lower() in {'.csv', '.xls', '.xlsx', '.pdf'}:
@@ -46,7 +51,7 @@ for p in sorted(RAW.rglob('*')):
 failed = any(c['status'] == 'failed' for c in checks)
 blocked = any(c['status'] == 'blocked' for c in checks)
 status = 'failed' if failed else ('partial' if blocked else 'completed_with_source_qualifications')
-gold = json.loads((WORK/'gold_source.json').read_text()) if (WORK/'gold_source.json').exists() else {}
+gold = json.loads((WORK/'gold_source.json').read_text()) if any(c['name'] == 'Build monthly-average returns' and c['status'] == 'passed' for c in checks) else {}
 qualifications = [
     'The supplied World Bank workbook ends in February 2021. A datasets/gold-prices mirror supplements March 2021-October 2026 (68 months), rounded to whole USD. It is not the exact original 2026 workbook.',
     'The mirror overlaps 734 workbook observations; the maximum difference is $0.50, consistent with rounding. Existing workbook values are preserved.',
@@ -59,7 +64,7 @@ report = {'run_utc': datetime.now(timezone.utc).isoformat(), 'status': status,
           'inputs': inputs, 'gold_provenance': gold, 'source_qualifications': qualifications}
 (RESULTS/'validation.json').write_text(json.dumps(report, indent=2)+'\n')
 lines = ['# Validation run', '', f"Run: {report['run_utc']}", f"Status: **{status.upper()}**", '',
-         'Execution completed with the source qualifications below. This is a reproduction with documented supplemental data, not authentication of every source or exact recovery of the original data vintage.', '',
+         'See the check outcomes and input hashes below. Compare these hashes with the published validation manifest to identify input differences.', '',
          '| Check | Outcome |', '|---|---|']
 lines += [f"| {c['name']} | {c['status']} |" for c in checks]
 lines += ['', '## Source qualifications', ''] + ['- '+x for x in qualifications]
@@ -73,5 +78,5 @@ for c in checks:
     lines += [f"### {c['name']}", '', '```text', c.get('output', str(c.get('missing',''))).strip(), '```', '']
 lines += ['## Reproduce', '', 'Provide the sources documented in `data/raw/README.md`, then run `python code/validate.py`. Exit code 2 indicates missing inputs; exit code 1 indicates a failed calculation or check.']
 (RESULTS/'validation.md').write_text('\n'.join(lines)+'\n')
-print(f'Validation status: {status}; see results/validation.md')
+print(f'Validation status: {status}; see {RESULTS.relative_to(ROOT)}/validation.md')
 sys.exit(1 if failed else (2 if blocked else 0))

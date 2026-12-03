@@ -4,7 +4,7 @@ stock / long-Treasury correlation. Writes CSVs and summary.txt to results/."""
 import numpy as np
 import pandas as pd
 from common import (WORK, RESULTS, SLEEVES, stats, sleeve_return, portfolio_return,
-                    window_return, find_drops, pct)
+                    window_return, find_drops, inflation_stretches, pct)
 
 r = pd.read_csv(WORK / "returns.csv", index_col=0, parse_dates=True)
 infl = r["infl"]
@@ -41,18 +41,7 @@ section("STOCK FALLS OF 15% OR MORE (%)", pct(big[["peak", "bottom", "stocks", *
 section("STOCK FALLS OF 10% TO 15% (%)", pct(small[["peak", "bottom", "stocks", *ASSETS, *SHOW]], ["stocks", *ASSETS, *SHOW]))
 
 # Inflation stretches: CPI up 5%+ over 12 months, at least six months in a row
-hot = r["cpi"].pct_change(12) >= 0.05
-stretches, start, prev = [], None, None
-for dt, h in hot.items():
-    if h and start is None:
-        start = dt
-    if not h and start is not None:
-        if (prev.year - start.year) * 12 + prev.month - start.month >= 5:
-            stretches.append((start, prev))
-        start = None
-    prev = dt
-if start is not None:
-    stretches.append((start, prev))
+stretches = inflation_stretches(r["cpi"])
 rows = []
 for a, b in stretches:
     s = r.loc[a:b]

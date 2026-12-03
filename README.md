@@ -23,7 +23,7 @@ A common ballast mix is gold plus a fund that holds Treasuries but cannot lose v
 
 - Across six US stock drops of 15% or more since 1972, gold plus the G Fund rose in four. It was flat in 2020 (−0.1%) and fell 2.4% in 2022.
 - Adding long-term Treasuries helped a little in drops driven by recession and fear, such as 2000–03, 2007–09 and 2020. It hurt badly in 2022, the one drop driven by inflation and rising rates. In that drop the three-way mix fell 11.7%.
-- In the 1973–82 inflation, gold rose 93% after inflation and long Treasuries lost 37%. In the 2021–23 inflation, everything lost ground to inflation. The G Fund lost least (−7%) and long Treasuries lost most (−28%).
+- In the 1973–82 inflation, gold rose 92% after inflation and long Treasuries lost 37%. In the 2021–23 inflation, everything lost ground to inflation. The G Fund lost least (−7%) and long Treasuries lost most (−28%).
 - In a portfolio of 80% stocks and 20% ballast, the gold and Treasury mixes all returned between 10.3% and 11.0% a year from 1972 to 2026, less than one point apart.
 - A walk-forward test chose the best mix each year using earlier-dated observations. It showed little improvement over gold plus the G Fund in this sample; the 15-year version had a slightly higher return and smaller drawdown. The input data are revised historical series, not point-in-time vintages.
 - Long Treasuries provided stronger crash protection in several growth scares, but failed during the 2022 rate shock. A negative trailing correlation alone does not guarantee protection in the next crash. That relationship has changed sign before, and it has been positive since 2023. On month-end prices, its 36-month reading was 0.39 in October 2026.
@@ -74,7 +74,7 @@ Mixes are rebalanced monthly, so a mix's return is not the simple average of its
 
 **How much this matters:** a lot in two crashes and little in the other four. Adding long Treasuries moved the mix's result by roughly 1 to 3 points in 1987, 2000–03, 2007–09 and 2020. The two exceptions point the same way. In 1973–74 it cut the gain from 85.1% to 53.2%, though both mixes still rose. In 2022 it turned a 2.4% loss into an 11.7% loss.
 
-Smaller drops (10% to 15%) tell the same story, with one exception. From April 1981 to March 1982, stocks fell 13.4%, gold fell 33.5% and long Treasuries rose 11.4%. Gold plus the G Fund lost 12.3%. With long Treasuries added, the loss was 4.6%.
+Smaller drops (10% to 15%) tell the same story, with one exception. From April 1981 to March 1982, stocks fell 13.4%, gold fell 33.4% and long Treasuries rose 11.4%. Gold plus the G Fund lost 12.2%. With long Treasuries added, the loss was 4.5%.
 
 ### Scorecard against each job
 
@@ -201,25 +201,37 @@ These findings line up with published work. Where they overlap, the earlier work
 
 ## Files and how to rerun
 
-- `code/` holds the Python scripts. `results/` holds the tables built from public sources as CSV files, plus `summary.txt` and `checks.txt`. Files built from licensed EODHD prices are not included; the code regenerates them for anyone with their own EODHD key.
-- Raw source data is not included. `data/raw/README.md` lists each file and where to get it.
-- Download the Shiller, World Bank and TSP files listed in `data/raw/README.md` first. FRED fetching alone is insufficient. For the published SPY tail and all month-end checks, also obtain the EODHD files using your own key.
-- To rerun, with Python 3.11 or later:
+The published tables and November validation reports are in `results/`. Use Python 3.11 or later and prepare the inputs in the [source guide](data/raw/README.md).
 
+### Reproduce the published study
+
+Use the documented November input vintages and your own EODHD data. The fetch scripts retrieve current source data. Compare the resulting hashes with [the published input manifest](results/validation.json) when checking for an exact input match.
+
+```sh
+python -m pip install -r requirements.txt
+python code/fetch_fred.py
+python code/fetch_eodhd.py  # reads EODHD_API_KEY from the environment
+python code/validate.py
 ```
-pip install -r requirements.txt
-python code/fetch_fred.py        # Treasury yields and inflation from FRED
-python code/fetch_eodhd.py        # requires EODHD_API_KEY; licensed data
-python code/build_returns.py     # monthly returns, Jan 1972 - Oct 2026
-python code/backtest.py          # crashes, inflation stretches, portfolios, walk-forward
-python code/validate.py          # complete rebuild, checks, sensitivity and provenance
+
+The validator runs the tests, backtest, walk-forward, month-end checks and sensitivity analysis. It writes new tables and reports to `data/work/validation/`.
+
+### Run the main study without an EODHD key
+
+Prepare the Shiller and gold inputs, then fetch FRED data. This path covers the main backtest and walk-forward. July–October 2026 stock returns use Shiller monthly averages with the last dividend carried forward, so figures that include those months can differ from the published SPY-based tables.
+
+```sh
+python -m pip install -r requirements.txt
+python code/fetch_fred.py
+python code/build_returns.py --stock-tail shiller
+BALLAST_RESULTS_DIR=data/work/shiller python code/backtest.py
 python -m unittest discover -s tests -v
 ```
 
 ## Appendix A: Method
 
 - All returns are monthly and in US dollars, January 1972 to October 2026 (658 months). The US stopped exchanging dollars for gold in August 1971, so 1972 is the first full year after that.
-- Stocks: S&P 500 monthly average price plus dividends from Robert Shiller's data through June 2026, then SPY (an S&P 500 fund) month-end total return from July to October 2026. This mixes measurement conventions. Run `python code/build_returns.py --stock-tail shiller` and rerun the backtest for a sensitivity check using monthly-average prices and the last known dividend carried forward; the sensitivity file is built from licensed EODHD prices, so it is not included; the code regenerates it. Across 70/30, 80/20 and 90/10 portfolios, the alternate tail changes full-history CAGR by approximately 0.04-0.05 percentage points and August 2020-October 2026 CAGR by 0.31-0.42 percentage points.
+- Stocks: S&P 500 monthly average price plus dividends from Robert Shiller's data through June 2026, then SPY (an S&P 500 fund) month-end total return from July to October 2026. This mixes measurement conventions. Follow the Shiller rerun instructions above for a sensitivity check using monthly-average prices and the last known dividend carried forward; the sensitivity file is built from licensed EODHD prices, so it is not included; the code regenerates it. Across 70/30, 80/20 and 90/10 portfolios, the alternate tail changes full-history CAGR by approximately 0.04-0.05 percentage points and August 2020-October 2026 CAGR by 0.31-0.42 percentage points.
 - Gold: World Bank monthly average price from the supplied workbook through February 2021; a public World Bank mirror supplements the following 68 months through October 2026. The supplement is in whole USD, as is the World Bank's own November 3, 2026 workbook, which it matches in all 68 months (Appendix C).
 - Long Treasury: a 20-year bond rebuilt each month. It is bought at par with a coupon equal to last month's yield, then repriced at this month's yield with 20 years minus one month left. Coupons are semiannual. FRED has no 20-year yield from January 1987 to September 1993, so the 30-year yield fills that gap.
 - 5-year and 10-year Treasuries: rebuilt the same way from FRED's 5-year and 10-year yields.
