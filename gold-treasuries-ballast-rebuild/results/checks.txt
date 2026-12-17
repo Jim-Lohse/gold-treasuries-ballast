@@ -1,2 +1,0 @@
-G FUND MODEL VS TSP, 1988-2025 (38 years), source: user-supplied XLSX (heading cites TSP / Stock Analysis / TSP Folio; not verified as a direct TSP export): average absolute gap 0.10 points; largest 0.33 (2011); correlation 0.998; compounded TSP 445.6% vs model 448.7%
-Month-end/VUSTX SKIPPED: missing XAUUSD.FOREX_monthly.csv, GSPC.INDX_monthly.csv, SPY.US_monthly.csv, VUSTX.US_monthly.csv
